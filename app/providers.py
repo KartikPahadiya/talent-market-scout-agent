@@ -19,8 +19,12 @@ class ProviderError(RuntimeError):
 
 
 def himalayas_eligible(request: ScoutRequest) -> bool:
-    """Use Himalayas by default for every requested mode except onsite-only."""
-    return request.include_himalayas and request.work_mode != "onsite"
+    """Use Himalayas except onsite-only or worldwide fallbacks for local scopes."""
+    if not request.include_himalayas or request.work_mode == "onsite":
+        return False
+    if request.location and not request.country_code:
+        return False
+    return True
 
 
 def _as_float(value: Any) -> float | None:
@@ -188,7 +192,9 @@ class JobProviders:
             salary_min=_as_float(item.get("salary_min")),
             salary_max=_as_float(item.get("salary_max")),
             salary_currency=_currency_for_country(country),
-            salary_period="annual" if item.get("salary_is_predicted") else None,
+            # Adzuna's salary_is_predicted describes estimate provenance, not its
+            # pay period. Keep the period unknown rather than relabeling it annual.
+            salary_period=None,
             created_at=_clean_text(item.get("created")),
             employment_type=_clean_text(item.get("contract_type")),
             url=url,

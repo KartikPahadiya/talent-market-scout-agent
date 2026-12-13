@@ -107,16 +107,46 @@ class SkillCount(BaseModel):
     count: int = Field(ge=0)
 
 
+class RunNotes(BaseModel):
+    clarification_questions: list[str] = Field(
+        default_factory=list,
+        description="Clarification questions asked before searching.",
+    )
+    clarification_answers: list[str] = Field(
+        default_factory=list,
+        description="User answers received for clarification questions.",
+    )
+    postings_analyzed: int = Field(
+        default=0,
+        ge=0,
+        description="Relevant, locally scoped postings used to compute market metrics.",
+    )
+    assumptions: list[str] = Field(
+        default_factory=list,
+        description="Scope, normalization, data-quality, and confidence assumptions for this run.",
+    )
+
+
 class MarketBrief(BaseModel):
-    summary: str
-    insights: list[EvidenceInsight]
-    recommendations: list[str]
-    hiring_outlook: Literal["Favourable", "Competitive", "Hard to fill"] | None
-    hiring_outlook_reason: str
-    assumptions: list[str] = Field(default_factory=list)
-    clarification_questions: list[str] = Field(default_factory=list)
-    clarification_answers: list[str] = Field(default_factory=list)
-    source_notes: list[str] = Field(default_factory=list)
+    summary: str = Field(description="Two or three sentences summarizing this role and location's market evidence.")
+    insights: list[EvidenceInsight] = Field(
+        description="Evidence-backed demand, compensation, and skills findings with confidence and posting IDs."
+    )
+    recommendations: list[str] = Field(
+        description="Suggested job title, evidence-aware salary guidance, and top skills for the job description."
+    )
+    hiring_outlook: Literal["Favourable", "Competitive", "Hard to fill"] | None = Field(
+        description="One outlook category when evidence is sufficient; null when the result set cannot support an assessment."
+    )
+    hiring_outlook_reason: str = Field(description="One-line reason for the hiring outlook or why it is unassessed.")
+    assumptions: list[str] = Field(default_factory=list, description="Run assumptions; repeated in run_notes for clarity.")
+    clarification_questions: list[str] = Field(default_factory=list, description="Questions asked during this run; repeated in run_notes.")
+    clarification_answers: list[str] = Field(default_factory=list, description="Answers received during this run; repeated in run_notes.")
+    source_notes: list[str] = Field(default_factory=list, description="Sources queried, scope limitations, and source errors.")
+    run_notes: RunNotes = Field(
+        default_factory=RunNotes,
+        description="Questions, answers, analyzed posting count, and assumptions for this run.",
+    )
 
 
 class ScoutResponse(BaseModel):
@@ -125,10 +155,14 @@ class ScoutResponse(BaseModel):
     questions: list[str] = Field(default_factory=list)
     search_plan: SearchPlan | None = None
     remembered_preferences: dict[str, str] = Field(default_factory=dict)
-    brief: MarketBrief | None = None
-    markdown: str | None = None
+    brief: MarketBrief | None = Field(default=None, description="Structured JSON market brief and run notes.")
+    markdown: str | None = Field(default=None, description="Readable Markdown version of the same market brief.")
     evidence_sources: list["PostingEvidence"] = Field(default_factory=list)
-    postings_analyzed: int = 0
+    postings_analyzed: int = Field(
+        default=0,
+        ge=0,
+        description="Relevant, locally scoped postings used for market metrics; also listed in brief.run_notes.",
+    )
     sources: list[str] = Field(default_factory=list)
     token_estimate: int = 0
     query_compressed: bool = False

@@ -155,7 +155,7 @@ def _snapshot_response(thread_id: str, snapshot: Any, result: dict[str, Any] | N
         )
         for posting in postings
     ]
-    markdown = _brief_markdown(brief, evidence_sources) if brief and status == "completed" else None
+    markdown = _brief_markdown(brief, evidence_sources, values.get("postings_analyzed", 0)) if brief and status == "completed" else None
     response = ScoutResponse(
         thread_id=thread_id,
         status=status,
@@ -165,7 +165,7 @@ def _snapshot_response(thread_id: str, snapshot: Any, result: dict[str, Any] | N
         brief=brief if status == "completed" else None,
         markdown=markdown,
         evidence_sources=evidence_sources if status == "completed" else [],
-        postings_analyzed=len(raw_postings),
+        postings_analyzed=values.get("postings_analyzed", 0),
         sources=values.get("sources", []),
         token_estimate=values.get("token_estimate", 0),
         query_compressed=values.get("query_compressed", False),
@@ -175,8 +175,9 @@ def _snapshot_response(thread_id: str, snapshot: Any, result: dict[str, Any] | N
     return response
 
 
-def _brief_markdown(brief: dict[str, Any], sources: list[PostingEvidence]) -> str:
+def _brief_markdown(brief: dict[str, Any], sources: list[PostingEvidence], postings_analyzed: int = 0) -> str:
     links = {item.posting_id: item for item in sources}
+    run_notes = brief.get("run_notes") or {}
     lines = ["# Talent Market Scout Brief", "", str(brief.get("summary", "")), "", "## Market findings"]
     for insight in brief.get("insights", []):
         dimension = str(insight.get("dimension", "")).replace("_", " ").title()
@@ -198,20 +199,23 @@ def _brief_markdown(brief: dict[str, Any], sources: list[PostingEvidence]) -> st
     if recommendations:
         lines.extend(["", "## Recommendations"])
         lines.extend(f"- {item}" for item in recommendations)
-    assumptions = brief.get("assumptions", [])
-    if assumptions:
-        lines.extend(["", "## Assumptions"])
-        lines.extend(f"- {item}" for item in assumptions)
-    questions = brief.get("clarification_questions", [])
-    answers = brief.get("clarification_answers", [])
+    note_posting_count = run_notes.get("postings_analyzed", postings_analyzed)
+    lines.extend(["", "## Run notes", f"- Relevant postings analyzed: {note_posting_count}."])
+    questions = run_notes.get("clarification_questions", brief.get("clarification_questions", []))
+    answers = run_notes.get("clarification_answers", brief.get("clarification_answers", []))
     if questions:
-        lines.extend(["", "## Clarifications"])
         for index, question in enumerate(questions):
             answer = answers[index] if index < len(answers) else "(no answer recorded)"
             lines.append(f"- **Question:** {question}  \n  **Answer:** {answer}")
+    else:
+        lines.append("- No clarification was needed.")
+    assumptions = run_notes.get("assumptions", brief.get("assumptions", []))
+    if assumptions:
+        lines.append("- Assumptions:")
+        lines.extend(f"  - {item}" for item in assumptions)
     notes = brief.get("source_notes", [])
     if notes:
-        lines.extend(["", "## Sources"])
+        lines.extend(["", "## Sources and scope"])
         lines.extend(f"- {item}" for item in notes)
     if any(item.source == "Himalayas" for item in sources):
         lines.append("- Himalayas job links and API data are provided under the [Himalayas API terms](https://himalayas.app/docs/remote-jobs-api).")

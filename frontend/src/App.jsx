@@ -156,8 +156,7 @@ function SourceLinks({ ids, evidence }) {
   if (!sources.length) return null;
 
   return (
-    <details className="evidence-details">
-      <summary>{sources.length} source{sources.length === 1 ? "" : "s"}</summary>
+    <div className="evidence-details">
       <ul>
         {sources.map((item) => (
           <li key={item.posting_id}>
@@ -168,67 +167,188 @@ function SourceLinks({ ids, evidence }) {
           </li>
         ))}
       </ul>
-    </details>
+    </div>
   );
 }
 
+function MarkdownInline({ text }) {
+  const pattern = /(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  const parts = text.split(pattern).filter(Boolean);
+  return parts.map((part, index) => {
+    const bold = part.match(/^\*\*(.+)\*\*$/);
+    if (bold) {
+      const label = bold[1];
+      const confidence = ["High", "Medium", "Low"].find((item) => item.toLowerCase() === label.toLowerCase());
+      const outlook = ["Favourable", "Competitive", "Hard to fill"].find((item) => item.toLowerCase() === label.toLowerCase());
+      if (confidence) return <span key={index} className={`confidence-badge confidence-${confidence.toLowerCase()}`}>{label}</span>;
+      if (outlook) return <span key={index} className={`outlook-badge outlook-${outlook.toLowerCase().replaceAll(" ", "-")}`}>{label}</span>;
+      if (label === "Not assessed") return <span key={index} className="outlook-badge outlook-not-assessed">{label}</span>;
+      return <strong key={index}>{label}</strong>;
+    }
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+    if (link) {
+      return <a key={index} href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>;
+    }
+    return <span key={index}>{part}</span>;
+  });
+}
+
+function MarkdownReport({ markdown }) {
+  const lines = markdown.split(/\r?\n/);
+  const blocks = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index].trim();
+    if (!line) {
+      index += 1;
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      const Heading = `h${heading[1].length}`;
+      const [title, badge] = heading[2].split(/\s+·\s+/);
+      const confidence = ["High", "Medium", "Low"].find((item) => item.toLowerCase() === badge?.toLowerCase());
+      blocks.push(
+        <Heading key={`heading-${index}`}>
+          <MarkdownInline text={title} />
+          {confidence && <span className={`confidence-badge confidence-${confidence.toLowerCase()}`}>{confidence}</span>}
+        </Heading>,
+      );
+      index += 1;
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      const items = [];
+      while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
+        const item = lines[index].trim().replace(/^[-*]\s+/, "");
+        items.push(<li key={`item-${index}`}><MarkdownInline text={item} /></li>);
+        index += 1;
+      }
+      blocks.push(<ul key={`list-${index}`}>{items}</ul>);
+      continue;
+    }
+
+    const paragraph = [line];
+    index += 1;
+    while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+|^\s*[-*]\s+/.test(lines[index])) {
+      paragraph.push(lines[index].trim());
+      index += 1;
+    }
+    blocks.push(<p key={`paragraph-${index}`}><MarkdownInline text={paragraph.join(" ")} /></p>);
+  }
+
+  return <div className="report-markdown">{blocks}</div>;
+}
+
 function Brief({ response }) {
+  const [expandedFinding, setExpandedFinding] = useState(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const brief = response.brief;
   if (!brief) return null;
   const sourceCounts = response.sources.join(" · ");
+  const demand = brief.insights.filter((item) => item.dimension === "demand_volume");
+  const compensation = brief.insights.filter((item) => item.dimension === "compensation");
+  const skills = brief.insights.filter((item) => item.dimension === "skills");
+
+  function insightCard(insight, index) {
+    const key = `${insight.dimension}-${index}`;
+    const isOpen = expandedFinding === key;
+    const confidence = insight.confidence.toLowerCase();
+    return (
+      <div className={`insight-card ${isOpen ? "is-expanded" : ""}`} key={key}>
+        <button
+          className="insight-trigger"
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => setExpandedFinding(isOpen ? null : key)}
+        >
+          <span className="insight-main-line">{insight.finding}</span>
+          <span className="insight-action-line">
+            <span className={`confidence-badge confidence-${confidence}`}>{insight.confidence}</span>
+            <span className="insight-confidence">View postings</span>
+          </span>
+        </button>
+        {isOpen && (
+          <div className="insight-detail">
+            <button
+              className="detail-close"
+              type="button"
+              aria-label="Close sources"
+              onClick={() => setExpandedFinding(null)}
+            >
+              ×
+            </button>
+            <p>{insight.finding}</p>
+            <SourceLinks ids={insight.evidence_posting_ids} evidence={response.evidence_sources} />
+            {!insight.evidence_posting_ids.length && <span className="no-evidence">No linked postings for this finding.</span>}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <article className="brief">
       <p className="brief-summary">{brief.summary}</p>
       <p className="brief-meta">
-        {response.postings_analyzed} postings · {sourceCounts || "Sources unavailable"}
+        {sourceCounts || "Sources unavailable"}
       </p>
 
-      <div className="findings">
-        {brief.insights.map((insight) => (
-          <section className="finding" key={insight.dimension}>
-            <div className="finding-heading">
-              <h3>{insight.dimension.replaceAll("_", " ")}</h3>
-              <span>{insight.confidence} confidence</span>
+      <table className="findings-table">
+        <thead>
+          <tr><th scope="col">Dimension</th><th scope="col">Market findings</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Demand &amp; volume</th>
+            <td>{demand.length ? demand.map(insightCard) : <p className="empty-finding">No demand data available.</p>}</td>
+          </tr>
+          <tr>
+            <th scope="row">Compensation</th>
+            <td>{compensation.length ? compensation.map(insightCard) : <p className="empty-finding">No compensation data available.</p>}</td>
+          </tr>
+          <tr>
+            <th scope="row">Skills</th>
+            <td>{skills.length ? skills.map(insightCard) : <p className="empty-finding">No skills data available.</p>}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <button
+        className="report-toggle"
+        type="button"
+        aria-expanded={reportOpen}
+        aria-controls={`report-panel-${response.thread_id}`}
+        onClick={() => setReportOpen((open) => !open)}
+      >
+        Report
+      </button>
+
+      {reportOpen && (
+        <aside className="report-panel" id={`report-panel-${response.thread_id}`} aria-label="Market scout report">
+          <header className="report-panel-header">
+            <span className="report-file-mark" aria-hidden="true">MD</span>
+            <div>
+              <h2>Market report</h2>
+              <p>{brief.summary}</p>
             </div>
-            <p>{insight.finding}</p>
-            <SourceLinks ids={insight.evidence_posting_ids} evidence={response.evidence_sources} />
-          </section>
-        ))}
-      </div>
-
-      <section className="brief-section">
-        <h3>Hiring outlook</h3>
-        <p>
-          <strong>{brief.hiring_outlook || "Not assessed"}</strong>
-          {brief.hiring_outlook_reason ? ` — ${brief.hiring_outlook_reason}` : ""}
-        </p>
-      </section>
-
-      {brief.recommendations.length > 0 && (
-        <section className="brief-section">
-          <h3>Recommendations</h3>
-          <ul className="plain-list">
-            {brief.recommendations.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
-          </ul>
-        </section>
+            <button
+              className="report-close"
+              type="button"
+              aria-label="Close report"
+              onClick={() => setReportOpen(false)}
+            >
+              ×
+            </button>
+          </header>
+          <div className="report-panel-content">
+            <MarkdownReport markdown={response.markdown || "# Talent Market Scout Brief\n\n" + brief.summary} />
+          </div>
+        </aside>
       )}
-
-      {brief.assumptions.length > 0 && (
-        <section className="brief-section muted-section">
-          <h3>Assumptions</h3>
-          <ul className="plain-list">
-            {brief.assumptions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
-          </ul>
-        </section>
-      )}
-
-      <section className="brief-section muted-section">
-        <h3>Sources and scope</h3>
-        <ul className="plain-list">
-          {brief.source_notes.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
-        </ul>
-      </section>
     </article>
   );
 }
