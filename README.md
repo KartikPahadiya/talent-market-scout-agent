@@ -1,6 +1,6 @@
 # Talent Market Scout Agent
 
-FastAPI backend for the Joveo Talent Market Scout assessment. It uses a typed LangGraph workflow with SQLite checkpointing, human clarification, LangChain tools executed through a LangGraph `ToolNode` for Adzuna and Himalayas, cached source results, and configurable Gemini, OpenRouter, or NVIDIA NIM chat models.
+FastAPI backend for the Joveo Talent Market Scout assessment. It uses a typed LangGraph workflow with SQLite checkpointing, human clarification, LangChain tools executed through a LangGraph `ToolNode` for Adzuna and Himalayas, cached source results, NVIDIA NIM for market analysis, and Groq for guardrails and conditional query compression.
 
 ## Setup
 
@@ -14,14 +14,9 @@ Copy-Item .env.example .env
 Add your provider credentials to `.env`. Keep the file private and do not commit it.
 
 ```dotenv
-LLM_PROVIDER=openrouter
-OPENROUTER_API_KEY=your_openrouter_key
-OPENROUTER_MAIN_MODEL=openrouter/free
-OPENROUTER_SMALL_MODEL=openrouter/free
-OPENROUTER_STRUCTURED_FALLBACK_MODEL=scaledown/toolcall:free
-GEMINI_API_KEY=your_gemini_key
-GEMINI_MAIN_MODEL=gemini-3.8-flash
-GEMINI_SMALL_MODEL=gemini-3.5-flash-lite
+LLM_PROVIDER=nvidia
+NVIDIA_API_KEY=your_nvidia_api_key
+NVIDIA_MAIN_MODEL=thinkingmachines/inkling-2-mini
 GROQ_API_KEY=your_groq_key
 GROQ_GUARDRAIL_MODEL=openai/gpt-oss-120b
 
@@ -31,7 +26,7 @@ ADZUNA_COUNTRY=in
 HIMALAYAS_API_KEY=your_himalayas_key
 ```
 
-The recommended assessment setup is `LLM_PROVIDER=gemini` with your `GEMINI_API_KEY`. Gemini uses native JSON-schema structured output in LangChain. To use OpenRouter or NVIDIA NIM instead, set `LLM_PROVIDER=openrouter` or `LLM_PROVIDER=nvidia` and provide the corresponding key and model IDs. OpenRouter/NVIDIA use function-calling structured output; the backend never silently switches providers or to a paid model.
+The configured assessment setup uses NVIDIA NIM (`thinkingmachines/inkling-2-mini`) for analysis and Groq (`openai/gpt-oss-120b`) for guardrails and conditional query compression. Both API keys are needed for this setup. The agent never silently switches providers or models.
 
 Start the API:
 
@@ -147,25 +142,20 @@ Intake -> guardrail (every user turn) -> clarify and resume when needed
        -> parallel batch analysis with LangGraph `Send` -> structured brief
 ```
 
-When `GROQ_API_KEY` is set, Groq's configured GPT-OSS model handles both guardrail checks and conditional query compression. The guardrail runs on every initial request and clarification answer; compression runs only when the estimated context exceeds `MAX_QUERY_TOKENS` (default 1,200). Groq uses JSON-schema structured output. If no Groq key is set, the selected provider's small model handles both jobs. Deterministic clarification checks run alongside the guardrail, including the assessment's ambiguous bare `Engineer` and `Texas` example. The token estimate uses `tiktoken`'s `cl100k_base` encoding and falls back to a character estimate if encoding is unavailable.
+Groq's configured GPT-OSS model handles every guardrail check and conditional query compression. The guardrail runs on every initial request and clarification answer; compression runs only when the estimated context exceeds `MAX_QUERY_TOKENS` (default 1,200). Groq uses JSON-schema structured output. If the Groq key is absent, the configured NVIDIA small model is the fallback. Deterministic clarification checks run alongside the guardrail, including the assessment's ambiguous bare `Engineer` and `Texas` example. The token estimate uses `tiktoken`'s `cl100k_base` encoding and falls back to a character estimate if encoding is unavailable.
 
 Job results are cached in SQLite for `CONTENT_CACHE_TTL_SECONDS` (default 1,800 seconds); cache hits remain available for reuse until expiry, and a value of `0` disables caching. LangGraph checkpoints, its persistent `SqliteStore`, and cached content share `DATABASE_PATH`. The optional `X-User-ID` header separates saved preferences and checks thread ownership; it defaults to `local-demo-user` for the single-user assessment demo. When using a custom ID, send the same header on start, resume, and GET requests. This client-supplied ID is not authentication, so add real authentication before exposing the API publicly. Preferences remember explicitly supplied currency and work mode across runs and only fill them when later requests omit those fields. Adzuna results use the configured country code. Himalayas is enabled for all non-onsite searches as a remote-only supplemental source; for hybrid requests it is disclosed as remote evidence, not hybrid openings. Its geography is country-level when a country code is supplied, otherwise worldwide. Returned postings are filtered by requested role before counts and analysis. Provider credentials are only read server-side.
 
-Job-source calls are defined as typed LangChain tools and executed in parallel by LangGraph's `ToolNode`; source results are normalized and merged in a dedicated graph node. Analysis batches fan out in parallel using LangGraph `Send` and merge via a reducer. LLM outputs are requested through LangChain structured output and validated as Pydantic models. Gemini uses native JSON-schema output. Malformed structured output gets one repair attempt; OpenRouter can also use the configured free constrained-tool fallback. Outputs are validated against Pydantic schemas; the workflow does not parse unconstrained free text. The brief includes evidence IDs and source notes. Demand and detected skill counts are computed from returned postings; salary statistics include median midpoint, the middle 50% range, and the share of postings disclosing salary, grouped by currency and stated pay period. Salary figures are never combined across different currencies or periods. Placeholder findings are removed, and small result sets are marked directional. Skill counts use a documented local alias list over descriptions and API skill tags, not job titles. The hiring outlook uses the assignment's three labels when assessable and is `null` when no postings or model failure leave insufficient evidence.
+Job-source calls are defined as typed LangChain tools and executed in parallel by LangGraph's `ToolNode`; source results are normalized and merged in a dedicated graph node. Analysis batches fan out in parallel using LangGraph `Send` and merge via a reducer. LLM outputs are requested through LangChain structured output and validated as Pydantic models. NVIDIA uses function-calling structured output. Malformed structured output gets one repair attempt. Outputs are validated against Pydantic schemas; the workflow does not parse unconstrained free text. The brief includes evidence IDs and source notes. Demand and detected skill counts are computed from returned postings; salary statistics include median midpoint, the middle 50% range, and the share of postings disclosing salary, grouped by currency and stated pay period. Salary figures are never combined across different currencies or periods. Placeholder findings are removed, and small result sets are marked directional. Skill counts use a documented local alias list over descriptions and API skill tags, not job titles. The hiring outlook uses the assignment's three labels when assessable and is `null` when no postings or model failure leave insufficient evidence.
 
 ## Configuration
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `gemini`, `openrouter`, or `nvidia` | `openrouter` |
-| `GEMINI_API_KEY` / `OPENROUTER_API_KEY` / `NVIDIA_API_KEY` | Selected provider credential | unset |
-| `OPENROUTER_MAIN_MODEL` | Main analysis model on OpenRouter | `openrouter/free` |
-| `OPENROUTER_SMALL_MODEL` | Fallback guardrail and conditional compressor if Groq key is unset | `openrouter/free` |
-| `OPENROUTER_STRUCTURED_FALLBACK_MODEL` | Free structured tool-call retry when the selected OpenRouter model omits a call | `scaledown/toolcall:free` |
-| `NVIDIA_MAIN_MODEL` | Main analysis model on NVIDIA NIM | `meta/llama-3.1-8b-instruct` |
-| `NVIDIA_SMALL_MODEL` | Fallback guardrail and conditional compressor if Groq key is unset | `meta/llama-3.1-8b-instruct` |
-| `GEMINI_MAIN_MODEL` | Main analysis model on Gemini | `gemini-3.8-flash` |
-| `GEMINI_SMALL_MODEL` | Fallback guardrail and conditional compressor if Groq key is unset | `gemini-3.5-flash-lite` |
+| `LLM_PROVIDER` | Main analysis provider | `nvidia` |
+| `NVIDIA_API_KEY` | NVIDIA NIM API credential | unset |
+| `NVIDIA_MAIN_MODEL` | Main analysis model on NVIDIA NIM | `thinkingmachines/inkling-2-mini` |
+| `NVIDIA_SMALL_MODEL` | Fallback guardrail/compressor model if Groq key is unset | `thinkingmachines/inkling-2-mini` |
 | `GROQ_API_KEY` | Groq key for guardrails and conditional query compression | unset |
 | `GROQ_GUARDRAIL_MODEL` | Groq model used for both small-model tasks | `openai/gpt-oss-120b` |
 | `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` | Adzuna API credentials | unset |
@@ -179,6 +169,7 @@ Job-source calls are defined as typed LangChain tools and executed in parallel b
 | `ANALYSIS_BATCH_SIZE` | Postings per main-model analysis call | `100` |
 | `ADZUNA_RESULTS_PER_PAGE` | Adzuna page size | `50` |
 | `REQUEST_TIMEOUT_SECONDS` | Outbound HTTP and LLM timeout | `15` |
+| `CORS_ORIGINS` | Comma-separated allowed browser origins | local Vite origins |
 
 ## Data-source notes
 

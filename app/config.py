@@ -9,14 +9,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    llm_provider: Literal["openrouter", "nvidia", "gemini"] = "openrouter"
+    llm_provider: Literal["openrouter", "nvidia", "gemini"] = "nvidia"
     openrouter_api_key: SecretStr | None = None
     openrouter_main_model: str = "openrouter/free"
     openrouter_small_model: str = "openrouter/free"
     openrouter_structured_fallback_model: str = "scaledown/toolcall:free"
     nvidia_api_key: SecretStr | None = None
-    nvidia_main_model: str = "meta/llama-3.1-8b-instruct"
-    nvidia_small_model: str = "meta/llama-3.1-8b-instruct"
+    nvidia_main_model: str = "thinkingmachines/inkling-2-mini"
+    nvidia_small_model: str = "thinkingmachines/inkling-2-mini"
     gemini_api_key: SecretStr | None = None
     gemini_main_model: str = "gemini-3.8-flash"
     gemini_small_model: str = "gemini-3.5-flash-lite"
