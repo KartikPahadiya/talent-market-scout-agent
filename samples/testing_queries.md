@@ -24,7 +24,7 @@ Use these prompts in `POST /api/v1/market-scout` in Swagger (`/docs`) or in the 
 
 Start with query 2. When the response is `needs_approval`, edit the search query or scope before any source call.
 
-**Check:** Resume with `{"decision":"edit","edited_query":"Senior Python Backend Engineer Toronto"}`. The API should return an updated plan for approval. Approve that plan separately with `{"decision":"approve"}`.
+**Check:** Resume with `{"decision":"edit","edited_query":"Senior Python Backend Engineer Toronto"}`. Choosing `edit` submits the revised plan and counts as approval to proceed; the backend validates it and continues. Use this only when ready for sources to be queried. For comparison, `{"decision":"approve"}` proceeds with the original plan.
 
 ## 5. On-site only
 
