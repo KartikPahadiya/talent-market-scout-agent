@@ -70,6 +70,7 @@ class ScoutState(TypedDict, total=False):
     guardrail_reason: str
     needs_clarification: bool
     token_estimate: int
+    query_token_estimate_before: int
     query_compressed: bool
     search_query: str
     postings: list[dict[str, Any]]
@@ -690,7 +691,12 @@ def build_graph(settings: Settings, checkpointer: SqliteSaver, providers: JobPro
         context = state.get("conversation_context", "")
         query = _base_search_query(request, context, state.get("original_query", ""))
         tokens = _count_tokens(query)
-        return {"token_estimate": tokens, "search_query": query, "query_compressed": False}
+        return {
+            "token_estimate": tokens,
+            "query_token_estimate_before": tokens,
+            "search_query": query,
+            "query_compressed": False,
+        }
 
     def compress_query(state: ScoutState) -> dict[str, Any]:
         model = make_guardrail_model(settings)
@@ -712,7 +718,11 @@ def build_graph(settings: Settings, checkpointer: SqliteSaver, providers: JobPro
             ),
             structured_method="json_schema" if uses_groq else None,
         )
-        return {"search_query": compressed.query, "query_compressed": True}
+        return {
+            "search_query": compressed.query,
+            "token_estimate": _count_tokens(compressed.query),
+            "query_compressed": True,
+        }
 
     def make_search_plan(request: ScoutRequest, query: str) -> SearchPlan:
         sources = []
@@ -823,6 +833,7 @@ def build_graph(settings: Settings, checkpointer: SqliteSaver, providers: JobPro
                     + json.dumps({"request_changes": request_update, "query": edited_query}, ensure_ascii=False)
                 ).strip(),
                 "token_estimate": _count_tokens(edited_query),
+                "query_token_estimate_before": _count_tokens(edited_query),
                 "query_compressed": False,
                 "explicit_preferences": explicit_preferences,
                 "status": "completed",
@@ -1408,6 +1419,7 @@ def make_initial_state(request: ScoutRequest, user_id: str = "local-demo-user") 
         "guardrail_allowed": True,
         "needs_clarification": False,
         "token_estimate": 0,
+        "query_token_estimate_before": 0,
         "query_compressed": False,
         "search_query": "",
         "explicit_preferences": {

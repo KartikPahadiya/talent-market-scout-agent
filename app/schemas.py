@@ -121,6 +121,10 @@ class RunNotes(BaseModel):
         ge=0,
         description="Relevant, locally scoped postings used to compute market metrics.",
     )
+    token_estimate: int = Field(default=0, ge=0, description="Estimated tokens in the query sent to job sources after optional compression.")
+    query_token_estimate_before: int = Field(default=0, ge=0, description="Estimated query tokens before compression.")
+    query_token_limit: int = Field(default=1200, ge=1, description="Configured query-token limit that triggers compression.")
+    query_compressed: bool = Field(default=False, description="Whether the query compression step ran for this search.")
     assumptions: list[str] = Field(
         default_factory=list,
         description="Scope, normalization, data-quality, and confidence assumptions for this run.",

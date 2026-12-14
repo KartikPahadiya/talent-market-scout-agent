@@ -123,7 +123,12 @@ def _safe_provider_error(exc: Exception, settings: Any) -> str:
     return ": ".join(parts[:2]) + (f" ({', '.join(parts[2:])})" if len(parts) > 2 else "")
 
 
-def _snapshot_response(thread_id: str, snapshot: Any, result: dict[str, Any] | None = None) -> ScoutResponse:
+def _snapshot_response(
+    thread_id: str,
+    snapshot: Any,
+    result: dict[str, Any] | None = None,
+    query_token_limit: int = 1200,
+) -> ScoutResponse:
     values = dict(snapshot.values or {})
     pending = bool(snapshot.next)
     status = values.get("status", "needs_clarification") if pending else values.get("status", "completed")
@@ -138,6 +143,16 @@ def _snapshot_response(thread_id: str, snapshot: Any, result: dict[str, Any] | N
             questions = details.get("questions", questions)
 
     brief = values.get("brief")
+    if brief:
+        brief = dict(brief)
+        run_notes = dict(brief.get("run_notes") or {})
+        run_notes.update({
+            "token_estimate": values.get("token_estimate", 0),
+            "query_token_estimate_before": values.get("query_token_estimate_before", values.get("token_estimate", 0)),
+            "query_token_limit": query_token_limit,
+            "query_compressed": values.get("query_compressed", False),
+        })
+        brief["run_notes"] = run_notes
     raw_postings = values.get("postings", [])
     postings = [Posting.model_validate(item) for item in raw_postings]
     evidence_sources = [
@@ -210,7 +225,22 @@ def _brief_markdown(brief: dict[str, Any], sources: list[PostingEvidence], posti
         lines.extend(["", "## Recommendations"])
         lines.extend(f"- {item}" for item in recommendations)
     note_posting_count = run_notes.get("postings_analyzed", postings_analyzed)
-    lines.extend(["", "## Run notes", f"- Relevant postings analyzed: {note_posting_count}."])
+    token_estimate = run_notes.get("token_estimate", 0)
+    token_estimate_before = run_notes.get("query_token_estimate_before", token_estimate)
+    query_token_limit = run_notes.get("query_token_limit", 1200)
+    query_compressed = run_notes.get("query_compressed", False)
+    if query_compressed:
+        compression_note = (
+            f"Applied after exceeding the {query_token_limit}-token limit "
+            f"({token_estimate_before} → {token_estimate} estimated tokens)."
+        )
+    else:
+        compression_note = f"Not needed ({token_estimate} estimated tokens; limit {query_token_limit})."
+    lines.extend([
+        "", "## Run notes",
+        f"- Relevant postings analyzed: {note_posting_count}.",
+        f"- Query compression: {compression_note}",
+    ])
     questions = run_notes.get("clarification_questions", brief.get("clarification_questions", []))
     answers = run_notes.get("clarification_answers", brief.get("clarification_answers", []))
     if questions:
@@ -221,8 +251,8 @@ def _brief_markdown(brief: dict[str, Any], sources: list[PostingEvidence], posti
         lines.append("- No clarification was needed.")
     assumptions = run_notes.get("assumptions", brief.get("assumptions", []))
     if assumptions:
-        lines.append("- Assumptions:")
-        lines.extend(f"  - {item}" for item in assumptions)
+        lines.extend(["", "## Assumptions"])
+        lines.extend(f"- {item}" for item in assumptions)
     notes = brief.get("source_notes", [])
     if notes:
         lines.extend(["", "## Sources and scope"])
@@ -277,7 +307,7 @@ def start_market_scout(payload: ScoutRequest, user_id: UserId = "local-demo-user
             initial_state = make_initial_state(payload, user_id)
             result = app.state.graph.invoke(initial_state, config=config)
             snapshot = app.state.graph.get_state(config)
-        return _snapshot_response(thread_id, snapshot, result)
+        return _snapshot_response(thread_id, snapshot, result, app.state.settings.max_query_tokens)
     except Exception as exc:
         raise HTTPException(
             status_code=502,
@@ -316,7 +346,7 @@ def resume_market_scout(
                 resume_value = payload.answers
             result = app.state.graph.invoke(resume_command(resume_value), config=config)
             updated = app.state.graph.get_state(config)
-        return _snapshot_response(thread_id, updated, result)
+        return _snapshot_response(thread_id, updated, result, app.state.settings.max_query_tokens)
     except HTTPException:
         raise
     except Exception as exc:
@@ -329,5 +359,5 @@ def resume_market_scout(
 @app.get("/api/v1/market-scout/{thread_id}", response_model=ScoutResponse, tags=["market scout"])
 def get_market_scout(thread_id: str, user_id: UserId = "local-demo-user") -> ScoutResponse:
     snapshot = _thread_snapshot(thread_id, user_id)
-    return _snapshot_response(thread_id, snapshot)
+    return _snapshot_response(thread_id, snapshot, query_token_limit=app.state.settings.max_query_tokens)
 
