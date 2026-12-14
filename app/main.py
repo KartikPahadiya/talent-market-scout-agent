@@ -184,13 +184,23 @@ def _brief_markdown(brief: dict[str, Any], sources: list[PostingEvidence], posti
         confidence = insight.get("confidence", "Low")
         lines.extend([f"", f"### {dimension} · {confidence}", str(insight.get("finding", ""))])
         cited = []
+        seen_labels: set[str] = set()
         for posting_id in insight.get("evidence_posting_ids", []):
             item = links.get(posting_id)
             if item:
-                title = item.title.replace("]", "\\]")
-                cited.append(f"[{title}]({item.url})" if item.url else title)
+                label = item.title.strip() or "Job posting"
+                employer = (item.company or "").strip()
+                if employer:
+                    label = f"{label} — {employer}"
+                elif item.source:
+                    label = f"{label} — {item.source}"
+                if label in seen_labels:
+                    label = f"{label} (posting {item.posting_id})"
+                seen_labels.add(label)
+                safe_label = label.replace("[", "(").replace("]", ")")
+                cited.append(f"[{safe_label}]({item.url})" if item.url else safe_label)
         if cited:
-            lines.append("Evidence: " + ", ".join(cited))
+            lines.extend(["", f"**Evidence · {len(cited)} postings**", *(f"- {item}" for item in cited)])
         else:
             lines.append("Evidence: no matching posting links were available.")
     outlook = brief.get("hiring_outlook") or "Not assessed"

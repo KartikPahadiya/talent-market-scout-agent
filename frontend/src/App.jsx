@@ -220,6 +220,33 @@ function MarkdownReport({ markdown }) {
       continue;
     }
 
+    const evidenceHeading = line.match(/^\*\*Evidence · (\d+) postings?\*\*$/);
+    if (evidenceHeading) {
+      const evidenceItems = [];
+      index += 1;
+      while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
+        evidenceItems.push(lines[index].trim().replace(/^[-*]\s+/, ""));
+        index += 1;
+      }
+      const initiallyVisible = evidenceItems.slice(0, 3);
+      const remaining = evidenceItems.slice(3);
+      blocks.push(
+        <section className="report-evidence" key={`evidence-${index}`} aria-label={`Evidence from ${evidenceItems.length} job postings`}>
+          <strong>{`Evidence · ${evidenceHeading[1]} postings`}</strong>
+          {initiallyVisible.length > 0 && (
+            <ul>{initiallyVisible.map((item, itemIndex) => <li key={`evidence-item-${index}-${itemIndex}`}><MarkdownInline text={item} /></li>)}</ul>
+          )}
+          {remaining.length > 0 && (
+            <details className="report-evidence-more">
+              <summary>{`Show ${remaining.length} more posting${remaining.length === 1 ? "" : "s"}`}</summary>
+              <ul>{remaining.map((item, itemIndex) => <li key={`evidence-more-${index}-${itemIndex}`}><MarkdownInline text={item} /></li>)}</ul>
+            </details>
+          )}
+        </section>,
+      );
+      continue;
+    }
+
     if (/^[-*]\s+/.test(line)) {
       const items = [];
       while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
@@ -243,12 +270,36 @@ function MarkdownReport({ markdown }) {
   return <div className="report-markdown">{blocks}</div>;
 }
 
-function Brief({ response }) {
+function sourceFailures(brief) {
+  const failurePattern = /provider returned HTTP|malformed tool output|request failed|failed after retries|rate.?limit|timed out|timeout|not configured/i;
+  return (brief.source_notes || []).filter((note) => failurePattern.test(note));
+}
+
+function requestFromPlan(plan) {
+  if (!plan) return null;
+  return {
+    role: plan.role || null,
+    location: plan.location || null,
+    country_code: plan.country_code || null,
+    seniority: plan.seniority || null,
+    work_mode: plan.work_mode || "any",
+    currency: plan.currency || null,
+    extra_details: plan.extra_details || null,
+    include_himalayas: plan.include_himalayas ?? true,
+  };
+}
+
+function Brief({ response, retryRequest, onRetry }) {
   const [expandedFinding, setExpandedFinding] = useState(null);
   const [reportOpen, setReportOpen] = useState(false);
   const brief = response.brief;
   if (!brief) return null;
   const sourceCounts = response.sources.join(" · ");
+  const failedSources = sourceFailures(brief);
+  const incomplete = response.postings_analyzed === 0 && failedSources.length > 0;
+  const noMatches = response.postings_analyzed === 0 && failedSources.length === 0;
+  const partial = response.postings_analyzed > 0 && failedSources.length > 0;
+  const sparse = response.postings_analyzed > 0 && response.postings_analyzed < 10;
   const demand = brief.insights.filter((item) => item.dimension === "demand_volume");
   const compensation = brief.insights.filter((item) => item.dimension === "compensation");
   const skills = brief.insights.filter((item) => item.dimension === "skills");
@@ -297,7 +348,39 @@ function Brief({ response }) {
         {sourceCounts || "Sources unavailable"}
       </p>
 
-      <table className="findings-table">
+      {incomplete && (
+        <section className="result-state result-state-incomplete" role="alert">
+          <div>
+            <h3>Search incomplete</h3>
+            <p>No reliable local results were available because a job source failed. Retry after the source recovers.</p>
+            <ul>{failedSources.map((failure) => <li key={failure}>{failure}</li>)}</ul>
+          </div>
+          {retryRequest && <button className="button-primary" type="button" onClick={() => onRetry(retryRequest)}>Retry search</button>}
+        </section>
+      )}
+
+      {noMatches && !incomplete && (
+        <section className="result-state result-state-empty" role="status">
+          <h3>No matching postings found</h3>
+          <p>The sources responded, but returned no locally scoped postings for this role. Try a broader title or location.</p>
+        </section>
+      )}
+
+      {partial && (
+        <section className="result-state result-state-partial" role="status">
+          <h3>Some sources were unavailable</h3>
+          <p>This brief uses the postings returned by available sources. Treat the market coverage as partial.</p>
+          <ul>{failedSources.map((failure) => <li key={failure}>{failure}</li>)}</ul>
+        </section>
+      )}
+
+      {sparse && (
+        <p className="sparse-result-note" role="note">
+          Small sample: {response.postings_analyzed} relevant posting{response.postings_analyzed === 1 ? "" : "s"}. Treat these findings as directional.
+        </p>
+      )}
+
+      {!incomplete && !noMatches && <table className="findings-table">
         <thead>
           <tr><th scope="col">Dimension</th><th scope="col">Market findings</th></tr>
         </thead>
@@ -308,14 +391,14 @@ function Brief({ response }) {
           </tr>
           <tr>
             <th scope="row">Compensation</th>
-            <td>{compensation.length ? compensation.map(insightCard) : <p className="empty-finding">No compensation data available.</p>}</td>
+            <td>{compensation.length ? compensation.map(insightCard) : <p className="empty-finding">No reliable compensation finding is available; postings may omit salary or report incompatible pay periods.</p>}</td>
           </tr>
           <tr>
             <th scope="row">Skills</th>
-            <td>{skills.length ? skills.map(insightCard) : <p className="empty-finding">No skills data available.</p>}</td>
+            <td>{skills.length ? skills.map(insightCard) : <p className="empty-finding">No recurring skills could be verified from the returned postings.</p>}</td>
           </tr>
         </tbody>
-      </table>
+      </table>}
 
       <button
         className="report-toggle"
@@ -414,6 +497,7 @@ export default function App() {
   const [working, setWorking] = useState(false);
   const [workingLabel, setWorkingLabel] = useState("");
   const [error, setError] = useState("");
+  const [errorRetry, setErrorRetry] = useState(null);
   const endRef = useRef(null);
 
   function addMessage(message) {
@@ -421,14 +505,14 @@ export default function App() {
     requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }));
   }
 
-  async function showResponse(response) {
+  async function showResponse(response, retryRequest = null) {
     if (response.status === "needs_clarification") {
-      setPending({ kind: "clarification", threadId: response.thread_id });
+      setPending({ kind: "clarification", threadId: response.thread_id, retryRequest });
       addMessage({ role: "assistant", kind: "clarification", questions: response.questions });
       return;
     }
     if (response.status === "needs_approval") {
-      setPending({ kind: "approval", threadId: response.thread_id });
+      setPending({ kind: "approval", threadId: response.thread_id, retryRequest: requestFromPlan(response.search_plan) || retryRequest });
       addMessage({ role: "assistant", kind: "plan", plan: response.search_plan, threadId: response.thread_id });
       return;
     }
@@ -437,35 +521,41 @@ export default function App() {
       const saved = response.thread_id
         ? await api(`/api/v1/market-scout/${response.thread_id}`)
         : response;
-      addMessage({ role: "assistant", kind: "brief", response: saved });
+      addMessage({ role: "assistant", kind: "brief", response: saved, retryRequest });
       return;
     }
     addMessage({
       role: "assistant",
       kind: "notice",
       text: response.error || response.brief?.summary || "The request could not be completed.",
+      retryRequest: response.status === "failed" ? (requestFromPlan(response.search_plan) || retryRequest) : null,
     });
   }
 
   async function submitText(text) {
     const content = text.trim();
     if (!content || working || pending?.kind === "approval") return;
+    let freshRunPayload = pending?.retryRequest || null;
     setInput("");
     setError("");
+    setErrorRetry(null);
     addMessage({ role: "user", kind: "text", text: content });
     setWorking(true);
     try {
       if (pending?.kind === "clarification") {
         setWorkingLabel("Updating the request…");
         const response = await api(`/api/v1/market-scout/${pending.threadId}/resume`, { answers: content });
-        await showResponse(response);
+        await showResponse(response, pending.retryRequest);
       } else {
         setWorkingLabel("Preparing a search plan…");
-        const response = await api("/api/v1/market-scout", { extra_details: content, include_himalayas: true });
-        await showResponse(response);
+        const retryRequest = { extra_details: content, include_himalayas: true };
+        freshRunPayload = retryRequest;
+        const response = await api("/api/v1/market-scout", retryRequest);
+        await showResponse(response, retryRequest);
       }
     } catch (requestError) {
       setError(requestError.message);
+      setErrorRetry(freshRunPayload);
     } finally {
       setWorking(false);
       setWorkingLabel("");
@@ -476,6 +566,7 @@ export default function App() {
     if (!pending || working) return;
     const current = pending;
     setError("");
+    setErrorRetry(null);
     setWorking(true);
     setWorkingLabel("Searching postings and building the brief…");
     try {
@@ -483,9 +574,28 @@ export default function App() {
         `/api/v1/market-scout/${current.threadId}/resume`,
         decision,
       );
-      await showResponse(response);
+      await showResponse(response, current.retryRequest);
     } catch (requestError) {
       setError(requestError.message);
+      setErrorRetry(current.retryRequest);
+    } finally {
+      setWorking(false);
+      setWorkingLabel("");
+    }
+  }
+
+  async function retrySearch(retryRequest) {
+    if (!retryRequest || working) return;
+    setError("");
+    setErrorRetry(null);
+    setWorking(true);
+    setWorkingLabel("Retrying the search with the same criteria…");
+    try {
+      const response = await api("/api/v1/market-scout", retryRequest);
+      await showResponse(response, retryRequest);
+    } catch (requestError) {
+      setError(requestError.message);
+      setErrorRetry(retryRequest);
     } finally {
       setWorking(false);
       setWorkingLabel("");
@@ -549,14 +659,24 @@ export default function App() {
                     onEdit={(editedQuery) => decidePlan({ decision: "edit", edited_query: editedQuery })}
                   />
                 )}
-                {message.kind === "brief" && <Brief response={message.response} />}
-                {message.kind === "notice" && <p className="assistant-notice">{message.text}</p>}
+                {message.kind === "brief" && <Brief response={message.response} retryRequest={message.retryRequest} onRetry={retrySearch} />}
+                {message.kind === "notice" && (
+                  <div className="assistant-notice">
+                    <p>{message.text}</p>
+                    {message.retryRequest && <button className="button-quiet" type="button" onClick={() => retrySearch(message.retryRequest)} disabled={working}>Retry as a new search</button>}
+                  </div>
+                )}
               </div>
             </div>
           ))}
 
           {working && <p className="working-status" role="status">{workingLabel}</p>}
-          {error && <p className="error-message" role="alert">{error}</p>}
+          {error && (
+            <div className="error-message" role="alert">
+              <span>{error}</span>
+              {errorRetry && <button className="button-quiet" type="button" onClick={() => retrySearch(errorRetry)} disabled={working}>Retry as a new search</button>}
+            </div>
+          )}
           <div ref={endRef} />
         </section>
 

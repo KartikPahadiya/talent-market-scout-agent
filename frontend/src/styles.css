@@ -139,7 +139,8 @@ button { color: inherit; }
 .clarification > p { margin: 0 0 10px; font-weight: 600; }
 .clarification ul { margin: 0; padding-left: 20px; color: #4b4540; line-height: 1.6; }
 .clarification li + li { margin-top: 6px; }
-.assistant-notice { margin: 0; line-height: 1.6; }
+.assistant-notice { display: grid; justify-items: start; gap: 10px; margin: 0; line-height: 1.6; }
+.assistant-notice p { margin: 0; }
 
 .plan-card {
   border: 1px solid var(--line);
@@ -183,6 +184,17 @@ button { color: inherit; }
 .brief { width: 100%; max-width: 100%; }
 .brief-summary { margin: 0; font-size: 19px; line-height: 1.5; font-weight: 500; }
 .brief-meta { margin: 8px 0 26px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.result-state { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin: 18px 0 24px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 254, 250, 0.92); }
+.result-state h3 { margin: 0 0 5px; font-size: 14px; }
+.result-state p { margin: 0; color: #5e5751; font-size: 12px; line-height: 1.55; }
+.result-state ul { margin: 9px 0 0; padding-left: 18px; color: #655b54; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.result-state-incomplete { border-color: #efb9a5; background: #fff5f0; }
+.result-state-incomplete h3 { color: #a63e20; }
+.result-state-incomplete .button-primary { flex: 0 0 auto; }
+.result-state-empty { border-color: #e6ded3; background: #fffdfa; }
+.result-state-partial { border-color: #f0d39b; background: #fff9ec; }
+.result-state-partial h3 { color: #875500; }
+.sparse-result-note { margin: 16px 0 0; padding: 10px 12px; border-left: 2px solid #edc575; color: #6b5940; background: #fff9ec; font-size: 12px; line-height: 1.5; }
 .findings-table { width: 100%; margin-top: 28px; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
 .findings-table th, .findings-table td { border: 1px solid #d8d9e3; padding: 12px; text-align: left; vertical-align: top; }
 .findings-table thead th { color: #fff; background: var(--orange); font-size: 12px; font-weight: 700; }
@@ -227,6 +239,13 @@ button { color: inherit; }
 .report-markdown p { margin: 8px 0 12px; }
 .report-markdown ul { display: grid; gap: 6px; margin: 8px 0 16px; padding-left: 21px; }
 .report-markdown li { padding-left: 2px; }
+.report-evidence { margin: 10px 0 16px; padding: 10px 12px; border-left: 2px solid #e8b69c; border-radius: 0 6px 6px 0; background: #fff9f5; }
+.report-evidence > strong { color: #62584f; font-size: 11px; font-weight: 700; }
+.report-evidence ul { gap: 5px; margin: 8px 0 0; }
+.report-evidence-more { margin-top: 8px; color: var(--muted); font-size: 11px; }
+.report-evidence-more summary { width: fit-content; color: var(--orange-dark); cursor: pointer; }
+.report-evidence-more summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.report-evidence-more summary:focus-visible { outline: 2px solid rgba(230, 93, 45, 0.35); outline-offset: 3px; }
 .report-markdown a { color: var(--orange-dark); text-decoration-color: #d8a28b; text-underline-offset: 3px; }
 .report-markdown strong { color: #24201d; font-weight: 700; }
 @keyframes report-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
@@ -243,7 +262,7 @@ button { color: inherit; }
 
 .working-status, .error-message { margin: 8px 0 18px 24px; font-size: 13px; }
 .working-status { color: var(--muted); }
-.error-message { color: #9d321a; }
+.error-message { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: #9d321a; }
 .composer-wrap { width: min(100%, 1280px); flex: 0 0 auto; align-self: center; padding: 10px 0 12px; background: rgba(250, 248, 244, 0.91); backdrop-filter: blur(12px); }
 .composer {
   display: flex;
@@ -285,6 +304,8 @@ button { color: inherit; }
   .composer { padding-left: 14px; }
   .findings-table th, .findings-table td { padding: 9px 8px; }
   .findings-table tbody th { width: 28%; }
+  .result-state { flex-direction: column; gap: 12px; padding: 14px; }
+  .result-state-incomplete .button-primary { align-self: flex-start; }
   .conversation { padding-top: 30px; }
 }
 
