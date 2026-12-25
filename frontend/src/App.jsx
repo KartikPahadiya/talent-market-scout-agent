@@ -615,8 +615,8 @@ export default function App() {
           <span className="brand-logo-wrap">
             <img
               className="brand-logo"
-              src="https://d7umqicpi7263.cloudfront.net/img/product/66b3d48f-f426-45b5-a571-a57d497bab4a.com/41112c53a67aaf90f6f308727684ddcf"
-              alt="Joveo"
+              src="https://talentscoutgh.com/wp-content/uploads/2021/04/Logo-1.png"
+              alt="Talent Scout"
             />
           </span>
         </a>
